@@ -1,0 +1,641 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "aa2903ab-fa7c-453a-8960-57c2481f0254",
+      "name": "Hourly Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -608,
+        400
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "3c58fc63-77d9-4c4e-801a-50189c870d82",
+      "name": "Complete",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1312,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract structured insights from this record.\n\nReturn JSON with:\n- pain_points (array)\n- objections (array)\n- competitors (array)\n- sentiment (positive|neutral|negative)\n- deal_risk (low|medium|high)\n- key_topics (array)\n\nRecord:\n{{ JSON.stringify($json.rawData) }}",
+        "options": {
+          "systemMessage": "You are a GTM analyst. Always return valid JSON with the exact structure requested."
+        }
+      },
+      "id": "d51650bc-683b-4a8b-826f-fba42155239c",
+      "name": "AI Analysis",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        736,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "842c1e2d-0e24-401f-baeb-c4bd2c9ee6f1",
+      "name": "OpenAI Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        808,
+        224
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "4vQf6EbOxrfAjGO8",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "try {\n  const content = $input.item.json.output;\n  const parsed = typeof content === \"string\" ? JSON.parse(content) : content;\n  const originalData = $(\"Normalize Data\").item.json;\n\n  return {\n    json: {\n      ...parsed,\n      id: originalData.id,\n      sourceType: originalData.sourceType,\n      company: originalData.company,\n      title: originalData.title,\n      timestamp: originalData.timestamp\n    }\n  };\n} catch (e) {\n  return { json: { error: \"Parsing failed\", raw: $input.item.json } };\n}"
+      },
+      "id": "def4f46a-267e-430b-b2cb-27510034f3d3",
+      "name": "Parse AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        104
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.deal_risk }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "01eaaf1c-3931-4e9c-8709-2ec94759becd",
+      "name": "High Risk?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1312,
+        104
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "<__PLACEHOLDER_VALUE__Slack channel (e.g., sales-alerts)__>"
+        },
+        "text": "=🚨 *High Risk Deal Detected*\n\n*Company:* {{ $json.company }}\n*Source:* {{ $json.sourceType }}\n*Risk:* {{ $json.deal_risk }}\n*Objections:* {{ JSON.stringify($json.objections) }}\n*Competitors:* {{ JSON.stringify($json.competitors) }}",
+        "otherOptions": {}
+      },
+      "id": "4b527f69-affe-453a-aaa8-8e1f8a0aa160",
+      "name": "Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        1536,
+        252
+      ],
+      "webhookId": "50847fbc-ad64-4746-b93a-33776f784ccb",
+      "credentials": {
+        "slackApi": {
+          "id": "E8gAv5Go8jvCQxxw",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "<__PLACEHOLDER_VALUE__Supabase table name (e.g., gtm_insights)__>",
+        "dataToSend": "autoMapInputData"
+      },
+      "id": "13f31b24-70b9-43ec-b85b-b8fff15f439e",
+      "name": "Insert Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        104
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "NfPJdamPPv25BiWH",
+          "name": "Supabase account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "=",
+          "mode": "id"
+        },
+        "title": "={{ $json.company }} - {{ $json.sourceType }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Risk",
+              "type": "select",
+              "selectValue": "={{ $json.deal_risk }}"
+            },
+            {
+              "key": "Source",
+              "type": "select",
+              "selectValue": "={{ $json.sourceType }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "40523696-dcbd-4e4e-afd5-e544e46a36a7",
+      "name": "Push to Notion",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        1984,
+        104
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "rZ6dwSc3z7A5vwwd",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "id": "98dd0ff1-7c35-49cf-b07c-3c7a358ca897",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        512,
+        376
+      ]
+    },
+    {
+      "parameters": {
+        "returnAll": true,
+        "filters": {},
+        "options": {},
+        "requestOptions": {}
+      },
+      "id": "4ac951fa-3ecd-46a6-a16d-24d8a66763ac",
+      "name": "Fetch Gong Calls",
+      "type": "n8n-nodes-base.gong",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        160
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "gongApi": {
+          "id": "RUWxNiZoGp4G5f3J",
+          "name": "Gong account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "e59f1fce-28a7-434e-8094-6f25ad1d3cb7",
+      "name": "Merge All Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -160,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "deal",
+        "operation": "getAll",
+        "returnAll": true,
+        "filters": {}
+      },
+      "id": "9e8dc640-59cb-4446-a12e-f17ade304524",
+      "name": "Fetch HubSpot Deals",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        -384,
+        352
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "yysfiBe3rW82Pi2t",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "operation": "getAll",
+        "returnAll": true,
+        "additionalFields": {}
+      },
+      "id": "2dab899a-022c-479e-85b1-de2401b645a7",
+      "name": "Fetch HubSpot Contacts",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        -384,
+        544
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "yysfiBe3rW82Pi2t",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item.json;\nconst sourceType = item.id ? (item.started ? \"gong\" : (item.portalId ? \"hubspot_deal\" : \"hubspot_contact\")) : \"unknown\";\n\nreturn {\n  json: {\n    id: item.id || item.vid || \"\",\n    sourceType: sourceType,\n    company: item.workspaceId || item.properties?.companyname?.value || \"Unknown\",\n    title: item.title || item.properties?.dealname?.value || item.properties?.firstname?.value || \"Untitled\",\n    timestamp: item.started || item.properties?.createdate?.value || new Date().toISOString(),\n    rawData: item\n  }\n};"
+      },
+      "id": "08eb6706-4e0c-436f-97cc-56eb4be9e334",
+      "name": "Normalize Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        376
+      ]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "id, sourceType",
+        "options": {}
+      },
+      "id": "b27e5a68-461a-4798-94a1-f9d920335099",
+      "name": "Deduplicate Records",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 1.1,
+      "position": [
+        288,
+        376
+      ]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "insights",
+        "options": {}
+      },
+      "id": "d75fb342-d90d-471c-9de6-78b12903c59c",
+      "name": "Aggregate Insights",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        800,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const insights = $input.item.json.insights || [];\nreturn insights.map(insight => ({\n  json: {\n    pageContent: `Company: ${insight.company}\\nSource: ${insight.sourceType}\\nRisk: ${insight.deal_risk}\\nSentiment: ${insight.sentiment}\\nTopics: ${JSON.stringify(insight.key_topics)}\\nPain Points: ${JSON.stringify(insight.pain_points)}`,\n    metadata: {\n      id: insight.id,\n      company: insight.company,\n      sourceType: insight.sourceType,\n      timestamp: insight.timestamp\n    }\n  }\n}));"
+      },
+      "id": "97be74d7-2c9f-4aa7-ba69-9814625ea176",
+      "name": "Prepare Vector Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "deal",
+        "operation": "update",
+        "dealId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "updateFields": {
+          "customPropertiesUi": {
+            "customPropertiesValues": [
+              {
+                "property": "ai_risk_score",
+                "value": "={{ $json.deal_risk }}"
+              },
+              {
+                "property": "ai_sentiment",
+                "value": "={{ $json.sentiment }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "6d7c649a-4b45-4530-b871-1a1df4686e99",
+      "name": "Update HubSpot Deal",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        2208,
+        324
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "yysfiBe3rW82Pi2t",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Hourly Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Gong Calls",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch HubSpot Deals",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch HubSpot Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Analysis": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Analysis",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Output": {
+      "main": [
+        [
+          {
+            "node": "High Risk?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Risk?": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Alert": {
+      "main": [
+        [
+          {
+            "node": "Insert Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Supabase": {
+      "main": [
+        [
+          {
+            "node": "Push to Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Push to Notion": {
+      "main": [
+        [
+          {
+            "node": "Update HubSpot Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Insights",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Gong Calls": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge All Sources": {
+      "main": [
+        [
+          {
+            "node": "Normalize Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch HubSpot Deals": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fetch HubSpot Contacts": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sources",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Normalize Data": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate Records": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Insights": {
+      "main": [
+        [
+          {
+            "node": "Prepare Vector Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Vector Data": {
+      "main": [
+        [
+          {
+            "node": "Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update HubSpot Deal": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "676fdfcd9f3d3b48c46986cee7d16233c42910971188dac428043bd837453ee8"
+  }
+}
